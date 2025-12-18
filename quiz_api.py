@@ -8,15 +8,32 @@ def _parse_api_response(text):
     # Try to parse JSON from the model's response robustly
     try:
         return json.loads(text)
-    except Exception:
-        # fallback: try to extract JSON substring
-        start = text.find('{')
-        end = text.rfind('}')
-        if start != -1 and end != -1:
+    except Exception as e:
+        # fallback: try to extract JSON array or object
+        # First try array format
+        start_arr = text.find('[')
+        end_arr = text.rfind(']')
+        if start_arr != -1 and end_arr != -1:
             try:
-                return json.loads(text[start:end+1])
+                return json.loads(text[start_arr:end_arr+1])
             except Exception:
                 pass
+        
+        # Then try object format
+        start_obj = text.find('{')
+        end_obj = text.rfind('}')
+        if start_obj != -1 and end_obj != -1:
+            try:
+                return json.loads(text[start_obj:end_obj+1])
+            except Exception:
+                pass
+        
+        # Print debug info to help diagnose
+        print("\n=== DEBUG: Unable to parse model response ===")
+        print(f"Response length: {len(text)} characters")
+        print(f"First 500 chars: {text[:500]}")
+        print(f"Last 200 chars: {text[-200:]}")
+        print("============================================\n")
     raise ValueError('Unable to parse JSON from model response')
 
 def generate_quiz_from_text(text, num_questions=10, provider='openai', temperature=0.2, api_key=None, cognitive_style='verbal'):
@@ -141,8 +158,8 @@ def _generate_with_gemini(prompt, temperature=0.2, api_key=None):
     genai.configure(api_key=key)
 
     # Use the current Gemini API properly with GenerativeModel
-    # Use gemini-2.0-flash which is available and fast
-    model = genai.GenerativeModel('gemini-2.0-flash')
+    # Use gemini-2.5-flash which is available and supports generateContent
+    model = genai.GenerativeModel('gemini-2.5-flash')
     
     # Enhance prompt to ensure JSON output
     enhanced_prompt = prompt + "\n\nIMPORTANT: Return ONLY a valid JSON array. Do not include any markdown formatting or explanations. Just the raw JSON array."
@@ -150,8 +167,9 @@ def _generate_with_gemini(prompt, temperature=0.2, api_key=None):
     resp = model.generate_content(
         enhanced_prompt,
         generation_config=genai.types.GenerationConfig(
+            response_mime_type="application/json",
             temperature=temperature,
-            max_output_tokens=4000,
+            max_output_tokens=8192,  # Increased from 4000 to prevent truncation
         )
     )
     
